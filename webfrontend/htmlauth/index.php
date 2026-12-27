@@ -356,7 +356,10 @@ if ($eb_post && isset($_POST['dienst'])) {
         $eb_fehler[] = eb_t('TEST.M_UNBEKANNT');
     } else {
         $eb_skript = eb_dienst_skript();
-        if ($eb_skript === '') {
+        $eb_sperre = gesund_dienst_sperre(eb_paths()['home'], eb_paths()['plugin'], $eb_befehl);
+        if ($eb_sperre !== '') {
+            $eb_fehler[] = $eb_sperre;
+        } elseif ($eb_skript === '') {
             $eb_fehler[] = eb_t('DIENST.KEIN_SKRIPT');
         } else {
             $eb_aus = array();

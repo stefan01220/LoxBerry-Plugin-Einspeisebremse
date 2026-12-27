@@ -18,6 +18,7 @@ require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter ha
  */
 
 require_once __DIR__ . '/eb_regel.php';
+require_once __DIR__ . '/gesund.php';
 
 if (!function_exists('lb_wurzel_ermitteln')) {
     function lb_wurzel_ermitteln()
@@ -1528,8 +1529,7 @@ function eb_mqtt_zustand()
     };
     return array(
         'gefunden'  => 1,
-        'autostart' => in_array((string) $hol('Gatewayautostart', 'gatewayautostart'),
-                                array('1', 'true'), true) ? 1 : 0,
+        'autostart' => gesund_autostart($hol('Gatewayautostart', 'gatewayautostart')) ? 1 : 0,
         'udpport'   => (int) $hol('Udpinport', 'udpinport'),
         /* Fassung des Gateways. 0 heisst NICHT LESBAR und wird
          * ausdruecklich nicht auf 1 vorbelegt: "unbekannt" und
@@ -3556,77 +3556,66 @@ function eb_mqtt_namen_probe($namen = null)
     return array(1, sprintf(eb_klartext('SP.NAMEN_JA'), count($namen)));
 }
 
-/* ---------------- Gateway V2: Selbsttest der Haken (Nachtwelle N9, 0.9.38) ---------------- */
+/* ---------------- Healthcheck ---------------- */
 
-/**
- * Die Abos des MQTT-Gateways V2 aus config/system/subscriptions.json (Subscriptions[].Id je Thema, Noncached):
- * array(Thema => Noncached ja/nein), null = nicht lesbar. Form wie MGiSmart 1.1.28 mg_v2_abos(), Govee 0.9.30
- * gv_mqtt_v2_haken_lage() und ACTiKamera 1.9.34 (Nachtwelle N4); die Datei liest eb_v2_haken_lage(). Rein.
- */
-function eb_v2_abos($daten)
+/** Fakten fuer den Healthcheck; Rueckgabe siehe Kopf von gesund.php. eb_config(false) schreibt nichts. */
+function eb_gesund_lage()
 {
-    if (!is_array($daten)) {
-        return null;
+    $p = eb_paths();
+    $cfg = eb_config(false);
+    $ein = !empty($cfg['ein']);
+    $maengel = eb_maengel($cfg);
+    $b = array();
+    $fehlt = array();
+    if (array_intersect($maengel, array('MANGEL.KEIN_ZAEHLER', 'MANGEL.ZAEHLER_OHNE_ADRESSE'))) { $fehlt[] = eb_klartext('QUELLE.NETZ'); }
+    if (in_array('MANGEL.KEIN_STELLER', $maengel, true)) { $fehlt[] = eb_klartext('GESUND.STELLGLIED'); }
+    $netz = -1;
+    if ($fehlt) {
+        $b[] = $ein ? gesund_b_fehlt($fehlt) : gesund_b_einrichten(gesund_aufzaehlung($fehlt));
     }
-    $liste = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        if (isset($daten[$s]) && is_array($daten[$s])) {
-            $liste = $daten[$s];
-            break;
-        }
-    }
-    $abo = array();
-    foreach ($liste as $e) {
-        if (!is_array($e)) {
-            continue;
-        }
-        $id = '';
-        foreach (array('Id', 'id', 'Topic', 'topic') as $k) {
-            if (isset($e[$k]) && is_string($e[$k])) {
-                $id = trim($e[$k]);
-                break;
+    if (!$fehlt) {
+        $laeuft = eb_dienst_pid() > 0;
+        $b[] = gesund_b_dienst(true, $laeuft);
+        if ($ein && eb_maengel_sperren($maengel)) { $b[] = array(4, eb_klartext('GESUND.MAENGEL')); }
+        if (!$ein) { $b[] = array(6, eb_klartext('GESUND.NUR_MESSEN')); }
+        $stand = eb_stand();
+        $netz = isset($stand['netz_gut_um']) && (float) $stand['netz_gut_um'] > 0 ? max(0, time() - (int) $stand['netz_gut_um']) : -1;
+        if ($laeuft) {
+            $seit = gesund_dateialter($p['datadir'] . '/dienst.pid');
+            $frist = max(180, (int) $cfg['notfall_s'], 3 * (int) $cfg['takt']);
+            $lauf = gesund_b_alter('LAUF', eb_alter(), $frist, null, $seit);
+            $b[] = $lauf;
+            $alt = $lauf === null ? gesund_b_alter('MESSUNG', $netz, $frist, null, $seit) : null;
+            if ($alt !== null) {
+                $b[] = array($ein ? $alt[0] : max(4, $alt[0]), eb_klartext('QUELLE.NETZ') . ': ' . $alt[1]);
+            } elseif ($lauf === null && !empty($stand['ersatz'])) {
+                $b[] = array(4, eb_klartext('GESUND.ERSATZ'));
             }
-        }
-        if ($id === '') {
-            continue;
-        }
-        $nc = false;
-        foreach (array('Noncached', 'noncached') as $k) {
-            if (isset($e[$k]) && is_scalar($e[$k])) {
-                $nc = ($e[$k] === true || in_array(strtolower(trim((string) $e[$k])), array('1', 'true', 'yes', 'on'), true));
-                break;
+            $nein = array();
+            foreach (isset($stand['steller']) && is_array($stand['steller']) ? $stand['steller'] : array() as $s) {
+                if (is_array($s) && isset($s['ok'], $s['name']) && !$s['ok']) { $nein[] = (string) $s['name']; }
             }
+            if ($nein) { $b[] = array(4, sprintf(eb_klartext('GESUND.STELLER'), gesund_aufzaehlung($nein))); }
+            if ($ein && isset($stand['wirkung']) && (int) $stand['wirkung'] === -1) { $b[] = array(4, eb_klartext('GESUND.WIRKUNG')); }
         }
-        $abo[$id] = !empty($abo[$id]) || $nc;
     }
-    return $abo;
+    $mqtt = !empty($cfg['mqtt_ein']);
+    return array('bereit' => !$fehlt, 'befunde' => $b, 'gut' => gesund_gut('MESSUNG', $netz),
+        'mqtt' => $mqtt ? 'broker' : '', 'haken' => $mqtt ? eb_v2_haken_soll() : null);
 }
 
-/**
- * Soll gegen Ist, rein (liest nichts): array(1|0, fehlt[], noncached_fehlt[], noncached_zu_viel[], angehakt, soll).
- * Soll je Zeile array('thema' => volles Thema, 'name' => Gateway-Name, 'noncached' => bool). Noncached wird in
- * beide Richtungen verglichen: fehlt es, reicht das Gateway einen gleichen Wert nach einem Neustart des Miniservers
- * nicht weiter; steht es zu viel, geht jeder Wert erneut an den Miniserver.
- */
+/* ---------------- Gateway V2: Selbsttest der Haken (Nachtwelle N9, 0.9.38) ---------------- */
+
+/** Die angehakten Themen des MQTT-Gateways V2 (gesund.php): Thema => Noncached, null = nicht lesbar. */
+function eb_v2_abos($daten)
+{
+    return gesund_abos($daten);
+}
+
+/** Soll gegen Ist (gesund.php): array(1|0, fehlt, noncached_fehlt, noncached_zu_viel, angehakt, soll). */
 function eb_v2_haken_abgleich(array $soll, array $abo)
 {
-    $fehlt = array();
-    $nc_fehlt = array();
-    $nc_zuviel = array();
-    $da = 0;
-    foreach ($soll as $e) {
-        if (!array_key_exists($e['thema'], $abo)) {
-            $fehlt[] = $e['name'];
-            continue;
-        }
-        $da++;
-        if ($e['noncached'] && !$abo[$e['thema']]) {
-            $nc_fehlt[] = $e['name'];
-        } elseif (!$e['noncached'] && $abo[$e['thema']]) {
-            $nc_zuviel[] = $e['name'];
-        }
-    }
-    return array(($fehlt || $nc_fehlt || $nc_zuviel) ? 0 : 1, $fehlt, $nc_fehlt, $nc_zuviel, $da, count($soll));
+    return gesund_haken_abgleich($soll, $abo);
 }
 
 /**

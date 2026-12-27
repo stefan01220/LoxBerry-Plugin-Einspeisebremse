@@ -216,7 +216,7 @@ case "$1" in
         fi
         if laeuft; then echo "Einspeisebremse laeuft bereits (PID $(cat "$PIDF"))."; exit 0; fi
         if marke_gilt; then
-            echo "Eine Installation laeuft - der Dienst wird danach gestartet."
+            echo "Eine Aktualisierung dieses Plugins laeuft - jetzt wird nichts gestartet. Lief der Dienst vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
             exit 0
         fi
         mkdir -p "$DATA" "$LOG"
@@ -261,6 +261,10 @@ case "$1" in
         # Aus einem Archiv heraus haelt "restart" nichts an und startet
         # nichts: bis 0.9.21 lief danach ein zweiter Dienst (Fall A4).
         if [ "$INSTALLIERT" != "1" ]; then nicht_installiert; exit 1; fi
+        if marke_gilt; then
+            echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
+            exit 0
+        fi
         # Ohne die Abbruchbedingung ist restart der kuerzeste Weg zum
         # Doppeldienst: stop meldet Erfolg, start findet keine PID-Datei.
         "$0" stop || exit 1
