@@ -1217,8 +1217,13 @@ function eb_durchlauf($cfg, $stand)
         eb_extern_melden($stand, $neu, $cfg, $jetzt);
     }
 
-    /* Die Totmannschaltung als Ansage: nur bei eingeschalteter Regelung, nach 2 Minuten Dauer, der erste Lauf schweigt. Legt nur hin. */
-    if (!empty($cfg['ein']) && function_exists('eb_ansage_flanke')) { eb_ansage_flanke('notfall', !empty($neu['notfall']), '', 120); }
+    /* Die Totmannschaltung als Ansage: nur bei eingeschalteter Regelung (ausgeschaltet setzt still zurueck), nach 2 Minuten Dauer. Legt nur hin.
+     * Nach dem Dienststart zaehlt der fehlende Zaehlerwert erst ab notfall_s, wie im Healthcheck (Alter der dienst.pid). */
+    if (function_exists('eb_ansage_flanke')) {
+        $eb_seit = gesund_dateialter(eb_paths()['datadir'] . '/dienst.pid');
+        eb_ansage_flanke('notfall', empty($cfg['ein']) ? null : !empty($neu['notfall']), '', 120, null, max(120, 60 + 3 * (int) $cfg['takt']),
+            $eb_seit >= 0 ? time() - $eb_seit + (int) $cfg['notfall_s'] : 0);
+    }
 
     /* Nur Stellglieder, die es noch gibt. Die Liste kommt aus dem alten
      * Stand und wurde bis 0.9.25 nur bei Freigabe oder geaenderter Grenze

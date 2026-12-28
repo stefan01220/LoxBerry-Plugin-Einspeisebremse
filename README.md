@@ -3,9 +3,16 @@
 **Null- oder begrenzte Einspeisung für mehrere Wechselrichter und Hybrid-Speicher.**
 Misst am Netzzähler, füllt erst den Speicher, regelt erst dann ab.
 
-Version 0.9.55 · LoxBerry ab 3.0 · PHP 7.4 und 8.x
+Version 0.9.56 · LoxBerry ab 3.0 · PHP 7.4 und 8.x
 
 ---
+
+## Neu in 0.9.56
+
+- **Berichtigt – „keinen Zählerwert mehr“ gleich nach dem Start:** Die Zeit, in der der Dienst stand oder die Regelung länger als zwei Minuten ausgeschaltet war, zählt nicht mehr zum Ausfall des Zählers. Nach einem Start des Dienstes kommt die Meldung frühestens nach der Zeit aus „Notfall nach (s)“ und weiteren zwei Minuten, ab Werk also nach drei Minuten wie im Healthcheck. Bisher konnte sie wenige Sekunden nach dem Start kommen, gefolgt von „Die Einspeisebremse regelt wieder“. An der Regelung und an der Notfallgrenze ändert sich nichts.
+- **Berichtigt – Regelung aus- und wieder eingeschaltet:** Mit dem Ausschalten der Regelung ist ein gemeldeter Ausfall des Zählers erledigt. Fehlt der Zählerwert nach dem Einschalten immer noch, kommt nach zwei Minuten eine neue Meldung; bisher blieb sie aus. Ist er wieder da, kommt kein „Die Einspeisebremse regelt wieder“ mehr zu der alten Störung. Fehlt der Zählerwert schon beim ersten Einschalten, wird jetzt auch das gemeldet.
+- **Ansagen und SignalBot:** Hat sich eine Störung schon erledigt, bevor die Meldung hinausgeht, wird sie nicht mehr gesendet. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Ist der MQTT-Broker gerade nicht erreichbar, geht die Meldung an SignalBot hinaus, sobald er wieder da ist; bisher ging sie verloren.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
 
 ## Neu in 0.9.55
 
